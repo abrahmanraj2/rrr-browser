@@ -46,3 +46,24 @@ jobs:
         with:
           name: device-test-report
           path: report/
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [build, device-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rrr-browser-apk
+      - name: Publish the APK as a direct download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv app-debug.apk rrr-browser.apk
+          gh release create "build-${{ github.run_number }}" rrr-browser.apk \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "RRR Browser build ${{ github.run_number }}" \
+            --notes "Android 11 or newer. Uninstall the older app first if installation fails." \
+            --latest
