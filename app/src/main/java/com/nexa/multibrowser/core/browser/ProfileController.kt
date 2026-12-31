@@ -125,6 +125,12 @@ class ProfileController(context: Context, val profileId: Int) {
 
     fun relayout(view: View) {
         if (hostView !== view || view.width <= 0 || view.height <= 0) return
+        // The first attach is skipped while the view still has no size, so the
+        // first layout has to perform it. Relayout alone creates no window.
+        if (attachedView !== view) {
+            sendAttach(view)
+            return
+        }
         val data = viewportFor(view).toBundle()
         // The renderer Dialog always uses the host Activity token, including
         // when the IME changes the host layout on every API level.
