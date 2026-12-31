@@ -1,4 +1,5 @@
 """Emulator smoke test: four profile windows attach and a page field opens the keyboard."""
+import base64
 import os
 import re
 import subprocess
@@ -32,8 +33,15 @@ def report(name, text):
 
 
 def screenshot(name):
+    png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout
     with open(f"report/{name}", "wb") as f:
-        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+        f.write(png)
+    # Also in the job log, so it can be read where artifacts cannot be downloaded.
+    data = base64.b64encode(png).decode()
+    print(f"BEGIN-PNG {name}")
+    for i in range(0, len(data), 4000):
+        print("PNG:" + data[i:i + 4000])
+    print(f"END-PNG {name}")
 
 
 os.makedirs("report", exist_ok=True)
@@ -59,8 +67,17 @@ for i in range(1, 5):
 
 windows = adb("shell", "dumpsys", "window", "windows")
 report("windows.txt", windows)
-count = len(re.findall(r"Window #\d+ Window\{[^}]*%s/" % re.escape(PKG), windows))
+# Dialog windows are named by the bare package, the Activity by package/class.
+for line in windows.splitlines():
+    if re.search(r"Window #|mAttrs=|Frame|mHasSurface|isVisible", line):
+        print("WIN", line.strip()[:220])
+count = len(re.findall(r"Window #\d+ Window\{[^}]*%s[/}]" % re.escape(PKG), windows))
 print("app windows:", count)
+if count < 5:
+    failures.append(f"Expected the Activity and 4 profile windows, found {count}")
+for line in adb("logcat", "-d").splitlines():
+    if re.search(r"NexaProfile|NexaNative|AndroidRuntime|BadToken|WindowManager.*nexa", line):
+        print("LOG", line[:300])
 
 field = next((n for n in nodes() if n.get("class") == "android.widget.EditText"
               and "Search the web" in (n.get("text", "") + n.get("hint", "") + n.get("content-desc", ""))), None)
