@@ -220,7 +220,9 @@ class NativeProfileWindow(
 
         private val windowFocusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
             if (hasFocus && pageFocusable && heldTouch != null) {
-                releaseHeldTouch()
+                // Replay after the focus change has finished, so the input
+                // method already serves this window when the tap arrives.
+                window?.decorView?.post { releaseHeldTouch() }
             }
         }
 
@@ -294,7 +296,7 @@ class NativeProfileWindow(
                     clearHeldTouch()
                     beginTap(event)
                     runCatching { onPageTouched() }
-                    if (!pageFocusable) {
+                    if (!pageFocusable || window?.decorView?.hasWindowFocus() != true) {
                         // Hold the original gesture. The focus listener, not a
                         // timer alone, authorizes replay into WebView.
                         heldTouch = mutableListOf(MotionEvent.obtain(event))
