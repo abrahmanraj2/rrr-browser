@@ -1,0 +1,27 @@
+RRR Browser — debug APK
+=======================
+
+APK: NexaMultiBrowser-debug.apk
+Package: com.nexa.multibrowser.debug
+Minimum Android: 11 (API 30)
+
+Install with Android Studio, or on a connected device:
+  adb install -r NexaMultiBrowser-debug.apk
+
+This is a debug-signed WebView engine spike. It has not been runtime-tested on
+an attached device in this workspace. Tab switches preserve the existing
+WebView where Android keeps the profile process alive; after process recreation,
+the last saved URL is restored rather than a complete Chromium session.
+
+The app includes RRR Browser naming, saved-shortcut app Home, native WebView
+input on all API levels, and an explicitly user-invoked custom PageInputDialog
+for editable fields. Ordinary HTTP(S) links remain in the profile WebView;
+data clearing waits for cookie removal completion. One-tap cookie copy and All
+profile/window shortcut controls are preserved. Native IME, custom-editor
+apply, selection and clipboard behavior still require an attached-device test.
+
+Limitations: Device ID/fingerprint spoofing is not implemented. Chrome Web Store
+navigation does not install or execute extensions.
+Universal default-credential auto-login and automatic CAPTCHA solving/filling/
+bypass are not implemented. Manual login and CAPTCHA interaction are required.
+See BUILD_REPORT.md and docs/ for details.
