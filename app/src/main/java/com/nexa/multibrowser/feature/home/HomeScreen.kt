@@ -48,7 +48,6 @@ fun HomeScreen(
     onSelectProfile: (Int) -> Unit
 ) {
     var showEditor by rememberSaveable { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<ShortcutEntity?>(null) }
     var editingGroup by remember { mutableStateOf<List<ShortcutEntity>?>(null) }
     val shortcutGroups = remember(shortcuts) { groupShortcuts(shortcuts) }
     val active = profiles.firstOrNull { it.id == activeProfile }
@@ -126,12 +125,7 @@ fun HomeScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { group ->
                     ShortcutCard(group, Modifier.weight(1f), activeProfile, onOpenShortcut, {
-                        if (group.size > 1) {
-                            editingGroup = group
-                        } else {
-                            editing = group.first()
-                            showEditor = true
-                        }
+                        editingGroup = group
                     })
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -140,7 +134,6 @@ fun HomeScreen(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth().clickable {
-                    editing = null
                     showEditor = true
                 },
                 colors = CardDefaults.cardColors(containerColor = NexaCardLight),
@@ -157,7 +150,6 @@ fun HomeScreen(
 
     if (showEditor) {
         ShortcutEditorDialog(
-            initial = editing,
             repository = repository,
             onDismiss = { showEditor = false }
         )
@@ -172,22 +164,11 @@ fun HomeScreen(
 }
 
 /**
- * One link saved as a shortcut from all 4 profiles' Home pages is one entry
- * per profile in Room (so each profile's own Home still shows it), but should
- * read as a single card here rather than four duplicates.
+ * One shortcut (same name + URL) is one card here, however many duplicate
+ * rows older versions of this screen may have left behind in Room.
  */
-private fun groupShortcuts(shortcuts: List<ShortcutEntity>): List<List<ShortcutEntity>> {
-    val groups = mutableListOf<List<ShortcutEntity>>()
-    shortcuts.groupBy { it.name to it.url }.forEach { (_, entities) ->
-        val byProfile = entities.distinctBy { it.profileId }
-        if (byProfile.map { it.profileId }.toSet() == setOf(1, 2, 3, 4)) {
-            groups += byProfile.sortedBy { it.profileId }
-        } else {
-            entities.forEach { groups += listOf(it) }
-        }
-    }
-    return groups
-}
+private fun groupShortcuts(shortcuts: List<ShortcutEntity>): List<List<ShortcutEntity>> =
+    shortcuts.groupBy { it.name to it.url }.values.toList()
 
 @Composable
 private fun InfoRow(label: String, value: String) {
@@ -217,7 +198,7 @@ private fun ShortcutCard(
                 Spacer(Modifier.height(5.dp))
                 Text(shortcut.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (group.size > 1) "All profiles" else "P0${shortcut.profileId} · W${shortcut.windowId}",
+                    "Opens in W${shortcut.windowId} · shown on every tab's Home",
                     color = NexaMuted,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -229,7 +210,10 @@ private fun ShortcutCard(
     }
 }
 
-/** Renaming or deleting a merged "all profiles" shortcut applies to every row in the group. */
+/**
+ * Edits one shortcut. However many duplicate rows it is stored as (from
+ * older versions of this screen), saving collapses them back into one.
+ */
 @Composable
 private fun GroupShortcutDialog(
     group: List<ShortcutEntity>,
@@ -238,16 +222,21 @@ private fun GroupShortcutDialog(
 ) {
     var name by remember { mutableStateOf(group.first().name) }
     var url by remember { mutableStateOf(group.first().url) }
+    var windowId by remember { mutableStateOf(group.first().windowId.coerceIn(1, 4)) }
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit shortcut (all profiles)") },
+        title = { Text("Edit shortcut") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL or search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Opens in window")
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    (1..4).forEach { id -> FilterChip(selected = windowId == id, onClick = { windowId = id }, label = { Text("W$id") }, modifier = Modifier.padding(end = 4.dp)) }
+                }
                 Text(
-                    "Saved on all 4 profiles' Home pages, each opening in its own tab.",
+                    "Shown on every tab's Home page; tapping it opens the chosen window.",
                     style = MaterialTheme.typography.bodySmall,
                     color = NexaMuted
                 )
@@ -262,7 +251,9 @@ private fun GroupShortcutDialog(
         confirmButton = {
             TextButton(enabled = name.isNotBlank() && url.isNotBlank(), onClick = {
                 scope.launch {
-                    group.forEach { repository.saveShortcut(it.copy(name = name, url = url)) }
+                    val keep = group.first()
+                    group.drop(1).forEach { repository.deleteShortcut(it) }
+                    repository.saveShortcut(keep.copy(name = name, url = url, windowId = windowId))
                     onDismiss()
                 }
             }) { Text("Save") }
@@ -271,66 +262,47 @@ private fun GroupShortcutDialog(
     )
 }
 
+/** Adds one new shortcut, shown on every tab's Home page. */
 @Composable
 private fun ShortcutEditorDialog(
-    initial: ShortcutEntity?,
     repository: NexaRepository,
     onDismiss: () -> Unit,
 ) {
-    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
-    var url by remember { mutableStateOf(initial?.url ?: "https://example.com/") }
-    var profileId by remember { mutableStateOf(initial?.profileId ?: 1) }
-    var windowId by remember { mutableStateOf(initial?.windowId ?: 1) }
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("https://example.com/") }
+    var windowId by remember { mutableStateOf(1) }
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Add shortcut" else "Edit shortcut") },
+        title = { Text("Add shortcut") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL or search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("Open in profile")
+                Text("Opens in window")
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    FilterChip(selected = profileId == 0, onClick = { profileId = 0 }, label = { Text("All") }, modifier = Modifier.padding(end = 4.dp))
-                    (1..4).forEach { id -> FilterChip(selected = profileId == id, onClick = { profileId = id }, label = { Text("P0$id") }, modifier = Modifier.padding(end = 4.dp)) }
-                }
-                Text("Target window")
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    FilterChip(selected = windowId == 0, onClick = { windowId = 0 }, label = { Text("All") }, modifier = Modifier.padding(end = 4.dp))
                     (1..4).forEach { id -> FilterChip(selected = windowId == id, onClick = { windowId = id }, label = { Text("W$id") }, modifier = Modifier.padding(end = 4.dp)) }
                 }
                 Text(
-                    "All saves one shortcut for every selected profile/window combination.",
+                    "One shortcut, shown on every tab's Home page.",
                     style = MaterialTheme.typography.bodySmall,
                     color = NexaMuted
                 )
-                if (initial != null) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            repository.deleteShortcut(initial)
-                            onDismiss()
-                        }
-                    }) { Text("Delete shortcut") }
-                }
             }
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank() && url.isNotBlank(), onClick = {
                 scope.launch {
-                    val profileIds = if (profileId == 0) (1..4).toList() else listOf(profileId)
-                    val windowIds = if (windowId == 0) (1..4).toList() else listOf(windowId)
                     repository.saveShortcutScope(
-                        initial = initial,
+                        initial = null,
                         name = name,
                         url = url,
-                        profileIds = profileIds,
-                        windowIds = windowIds
+                        profileIds = listOf(1),
+                        windowIds = listOf(windowId)
                     )
                     onDismiss()
                 }
-            }) {
-                Text(if (profileId == 0 || windowId == 0) "Save to all selected" else "Save")
-            }
+            }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

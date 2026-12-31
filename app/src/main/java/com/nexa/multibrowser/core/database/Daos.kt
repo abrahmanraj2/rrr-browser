@@ -97,6 +97,15 @@ interface ShortcutDao {
 }
 
 @Dao
+interface AddressHistoryDao {
+    @Query("SELECT * FROM address_history WHERE profileId = :profileId ORDER BY visitedAt DESC LIMIT 30")
+    fun observeForProfile(profileId: Int): Flow<List<AddressHistoryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(entry: AddressHistoryEntity): Long
+    @Delete suspend fun delete(entry: AddressHistoryEntity)
+}
+
+@Dao
 interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE profileId = :profileId ORDER BY createdAt DESC")
     fun observeForProfile(profileId: Int): Flow<List<BookmarkEntity>>

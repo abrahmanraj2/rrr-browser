@@ -64,6 +64,9 @@ fun NexaRoot() {
                 if (url == ProfileProtocol.APP_HOME_URL || UrlUtil.isWebUrl(url)) {
                     scope.launch { repository.setProfileSessionState(controller.profileId, url) }
                 }
+                if (UrlUtil.isWebUrl(url)) {
+                    scope.launch { repository.recordVisit(controller.profileId, url) }
+                }
             }
             controller.onHomeShortcut = { url, targetWindow ->
                 val current = workspaceState.value
@@ -98,12 +101,12 @@ fun NexaRoot() {
     }
 
     LaunchedEffect(controllers, shortcuts) {
-        controllers.forEach { controller ->
-            val items = shortcuts
-                .filter { it.profileId == controller.profileId }
-                .map { HomeShortcut(it.name, it.url, it.windowId) }
-            controller.setHomeShortcuts(items)
-        }
+        // One shortcut, however many legacy rows it is stored as, is shown
+        // identically on every profile's Home page.
+        val items = shortcuts
+            .distinctBy { it.name to it.url }
+            .map { HomeShortcut(it.name, it.url, it.windowId) }
+        controllers.forEach { it.setHomeShortcuts(items) }
     }
 
     // Room is metadata; these commands configure only the matching process.
@@ -174,6 +177,7 @@ fun NexaRoot() {
                 1 -> WorkspaceScreen(
                     controllers = controllers,
                     profiles = profiles,
+                    repository = repository,
                     state = workspace,
                     onStateChange = { workspaceState.value = it },
                     onOpenSection = { selectedTab = it },

@@ -33,6 +33,19 @@ class NexaRepository(context: Context) {
     val proxies: StateFlow<List<ProxyEntity>> = database.proxyDao().observeAll()
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    fun addressHistory(profileId: Int): kotlinx.coroutines.flow.Flow<List<AddressHistoryEntity>> =
+        database.addressHistoryDao().observeForProfile(profileId)
+
+    suspend fun recordVisit(profileId: Int, url: String) {
+        if (!UrlUtil.isWebUrl(url)) return
+        database.addressHistoryDao().upsert(
+            AddressHistoryEntity(profileId = profileId, url = UrlUtil.normalizeUrl(url))
+        )
+    }
+
+    suspend fun deleteAddressHistory(entry: AddressHistoryEntity) =
+        database.addressHistoryDao().delete(entry)
+
     init {
         scope.launch { seedIfEmpty() }
     }

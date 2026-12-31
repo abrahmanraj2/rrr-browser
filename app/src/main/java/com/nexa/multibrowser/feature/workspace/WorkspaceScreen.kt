@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +41,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -68,11 +74,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.nexa.multibrowser.core.browser.BrowserState
 import com.nexa.multibrowser.core.browser.EditableField
 import com.nexa.multibrowser.core.browser.ProfileController
 import com.nexa.multibrowser.core.browser.UrlUtil
+import com.nexa.multibrowser.core.model.AddressHistoryEntity
 import com.nexa.multibrowser.core.model.ProfileEntity
+import com.nexa.multibrowser.core.repository.NexaRepository
 import com.nexa.multibrowser.ui.theme.NexaCard
 import com.nexa.multibrowser.ui.theme.NexaCardLight
 import com.nexa.multibrowser.ui.theme.NexaCyan
@@ -83,6 +97,7 @@ import com.nexa.multibrowser.ui.theme.NexaPurple
 fun WorkspaceScreen(
     controllers: List<ProfileController>,
     profiles: List<ProfileEntity>,
+    repository: NexaRepository,
     state: WorkspaceUiState,
     onStateChange: (WorkspaceUiState) -> Unit,
     onOpenSection: (Int) -> Unit,
@@ -102,6 +117,7 @@ fun WorkspaceScreen(
             ProfileCard(
                 controller = controllers[state.maximized!! - 1],
                 profile = profileNames[state.maximized!!],
+                repository = repository,
                 slot = state.slots.indexOf(state.maximized!!),
                 state = state,
                 onStateChange = onStateChange,
@@ -129,6 +145,7 @@ fun WorkspaceScreen(
                     ProfileCard(
                         controller = controllers[profileId - 1],
                         profile = profileNames[profileId],
+                        repository = repository,
                         slot = state.slots.indexOf(profileId),
                         state = state,
                         onStateChange = onStateChange,
@@ -151,6 +168,7 @@ fun WorkspaceScreen(
 private fun ProfileCard(
     controller: ProfileController,
     profile: ProfileEntity?,
+    repository: NexaRepository,
     slot: Int,
     state: WorkspaceUiState,
     onStateChange: (WorkspaceUiState) -> Unit,
@@ -172,6 +190,10 @@ private fun ProfileCard(
     var showZoom by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var editableField by remember(controller.profileId) { mutableStateOf<EditableField?>(null) }
+    var addressFocused by remember { mutableStateOf(false) }
+    val history by remember(controller.profileId) { repository.addressHistory(controller.profileId) }
+        .collectAsState(initial = emptyList())
+    val dbScope = rememberCoroutineScope()
     LaunchedEffect(browserState.url) {
         address = browserState.url
     }
@@ -245,17 +267,70 @@ private fun ProfileCard(
             }
 
             if (!state.minimized.contains(controller.profileId)) {
-                CompactAddressField(
-                    value = address,
-                    onValueChange = { address = it },
-                    onGo = {
-                        onHostInputFocused()
-                        controller.navigate(address)
-                    },
-                    onHostInputFocused = onHostInputFocused,
-                    secure = browserState.secure,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Box(Modifier.fillMaxWidth()) {
+                    CompactAddressField(
+                        value = address,
+                        onValueChange = { address = it },
+                        onGo = {
+                            onHostInputFocused()
+                            controller.navigate(address)
+                            addressFocused = false
+                        },
+                        onHostInputFocused = onHostInputFocused,
+                        secure = browserState.secure,
+                        focused = addressFocused,
+                        onFocusedChanged = { addressFocused = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val suggestions = remember(history, address) {
+                        if (address.isBlank()) history
+                        else history.filter { it.url.contains(address, ignoreCase = true) }
+                    }.take(6)
+                    if (addressFocused && suggestions.isNotEmpty()) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth().offset(y = 42.dp).zIndex(8f),
+                            colors = CardDefaults.cardColors(containerColor = NexaCardLight)
+                        ) {
+                            LazyColumn(Modifier.heightIn(max = 180.dp)) {
+                                items(suggestions, key = { it.id }) { entry ->
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(13.dp))
+                                        Text(
+                                            entry.url,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                                                .clickable {
+                                                    onHostInputFocused()
+                                                    controller.navigate(entry.url)
+                                                    addressFocused = false
+                                                }
+                                        )
+                                        IconButton(onClick = {
+                                            address = entry.url
+                                        }, modifier = Modifier.size(22.dp)) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Edit", modifier = Modifier.size(12.dp))
+                                        }
+                                        IconButton(onClick = {
+                                            clipboard.setText(AnnotatedString(entry.url))
+                                        }, modifier = Modifier.size(22.dp)) {
+                                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(12.dp))
+                                        }
+                                        IconButton(onClick = {
+                                            dbScope.launch { repository.deleteAddressHistory(entry) }
+                                        }, modifier = Modifier.size(22.dp)) {
+                                            Icon(Icons.Default.Close, contentDescription = "Remove", modifier = Modifier.size(12.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -451,9 +526,10 @@ private fun CompactAddressField(
     onGo: () -> Unit,
     onHostInputFocused: () -> Unit,
     secure: Boolean,
+    focused: Boolean,
+    onFocusedChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var focused by remember { mutableStateOf(false) }
     val context = LocalContext.current
     BasicTextField(
         value = value,
@@ -481,7 +557,7 @@ private fun CompactAddressField(
             )
             .padding(horizontal = 8.dp)
             .onFocusChanged {
-                focused = it.isFocused
+                onFocusedChanged(it.isFocused)
                 if (it.isFocused) {
                     onHostInputFocused()
                     requestHostKeyboard(context)

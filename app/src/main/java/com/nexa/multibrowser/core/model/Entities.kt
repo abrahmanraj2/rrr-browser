@@ -151,6 +151,17 @@ data class BrowserSettingEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+@Entity(
+    tableName = "address_history",
+    indices = [Index(value = ["profileId", "url"], unique = true)]
+)
+data class AddressHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val profileId: Int,
+    val url: String,
+    val visitedAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "automation_tasks")
 data class AutomationTaskEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

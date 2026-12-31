@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -12,6 +13,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,10 +26,9 @@ import com.nexa.multibrowser.core.browser.ProfileController
 import com.nexa.multibrowser.core.browser.UrlUtil
 
 /**
- * Cookie tools with an explicit one-tap copy action.
- *
- * The values are never revealed in the dialog. Copying still requires the user's
- * tap; it is not performed automatically when the dialog opens.
+ * Cookie tools for one profile: the current cookie string is loaded into a
+ * visible, editable box. Copy copies the box's text; Import sends the box's
+ * text back to this profile's cookie jar for the open page's URL.
  */
 @Composable
 fun CookieToolsDialog(
@@ -35,26 +36,25 @@ fun CookieToolsDialog(
     url: String,
     onDismiss: () -> Unit
 ) {
-    var importValue by remember { mutableStateOf("") }
-    var copyStatus by remember { mutableStateOf<String?>(null) }
+    var cookieText by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
     var clearArmed by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val isWebPage = UrlUtil.isWebUrl(url)
 
-    fun copyCookies() {
-        if (!UrlUtil.isWebUrl(url)) {
-            copyStatus = "Open a web page before copying its cookies."
+    fun load() {
+        if (!isWebPage) {
+            status = "Open a web page before loading its cookies."
             return
         }
-        copyStatus = "Reading cookies…"
+        status = "Loading…"
         controller.requestCookies(url) { value ->
-            if (value.isBlank()) {
-                copyStatus = "No cookies were returned for this URL; clipboard unchanged."
-            } else {
-                clipboard.setText(AnnotatedString(value))
-                copyStatus = "Cookies copied to the clipboard. Do not share authentication cookies."
-            }
+            cookieText = value
+            status = if (value.isBlank()) "No cookies for this page yet." else null
         }
     }
+
+    LaunchedEffect(url) { load() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -62,26 +62,27 @@ fun CookieToolsDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "Copy cookies is one tap and does not reveal values on screen. Authentication cookies can grant account access; only copy them for your own authorized use.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    "Shows this page's cookies for this profile. Edit the text, then Import to apply it, or Copy to copy it. Authentication cookies can grant account access; only use your own.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
                 )
-                copyStatus?.let {
-                    Spacer(Modifier.height(8.dp))
+                status?.let {
+                    Spacer(Modifier.height(6.dp))
                     Text(it, style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = importValue,
-                    onValueChange = { importValue = it },
-                    label = { Text("Import name=value cookie") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    value = cookieText,
+                    onValueChange = { cookieText = it },
+                    label = { Text("Cookie (name=value; name2=value2)") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 90.dp, max = 220.dp)
                 )
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = ::load) { Text("Reload from page") }
                 TextButton(onClick = {
-                    if (UrlUtil.isWebUrl(url) && importValue.isNotBlank()) {
-                        controller.setCookie(url, importValue)
-                        importValue = ""
-                        copyStatus = "Cookie import requested for this profile."
+                    if (isWebPage && cookieText.isNotBlank()) {
+                        controller.setCookie(url, cookieText)
+                        status = "Imported into this profile."
                     }
                 }) { Text("Import into this profile") }
                 TextButton(onClick = {
@@ -97,7 +98,10 @@ fun CookieToolsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = ::copyCookies) { Text("Copy cookies") }
+            TextButton(onClick = {
+                clipboard.setText(AnnotatedString(cookieText))
+                status = "Copied to the clipboard."
+            }) { Text("Copy") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
