@@ -49,6 +49,8 @@ fun HomeScreen(
 ) {
     var showEditor by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ShortcutEntity?>(null) }
+    var editingGroup by remember { mutableStateOf<List<ShortcutEntity>?>(null) }
+    val shortcutGroups = remember(shortcuts) { groupShortcuts(shortcuts) }
     val active = profiles.firstOrNull { it.id == activeProfile }
     val selectedUa = userAgents.firstOrNull { it.id == active?.userAgentId }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
@@ -120,12 +122,16 @@ fun HomeScreen(
                 TextButton(onClick = { onOpenSection(0) }) { Text("Manage below") }
             }
         }
-        items(shortcuts.chunked(2)) { row ->
+        items(shortcutGroups.chunked(2)) { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { shortcut ->
-                    ShortcutCard(shortcut, Modifier.weight(1f), onOpenShortcut, {
-                        editing = shortcut
-                        showEditor = true
+                row.forEach { group ->
+                    ShortcutCard(group, Modifier.weight(1f), activeProfile, onOpenShortcut, {
+                        if (group.size > 1) {
+                            editingGroup = group
+                        } else {
+                            editing = group.first()
+                            showEditor = true
+                        }
                     })
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -156,6 +162,31 @@ fun HomeScreen(
             onDismiss = { showEditor = false }
         )
     }
+    editingGroup?.let { group ->
+        GroupShortcutDialog(
+            group = group,
+            repository = repository,
+            onDismiss = { editingGroup = null }
+        )
+    }
+}
+
+/**
+ * One link saved as a shortcut from all 4 profiles' Home pages is one entry
+ * per profile in Room (so each profile's own Home still shows it), but should
+ * read as a single card here rather than four duplicates.
+ */
+private fun groupShortcuts(shortcuts: List<ShortcutEntity>): List<List<ShortcutEntity>> {
+    val groups = mutableListOf<List<ShortcutEntity>>()
+    shortcuts.groupBy { it.name to it.url }.forEach { (_, entities) ->
+        val byProfile = entities.distinctBy { it.profileId }
+        if (byProfile.map { it.profileId }.toSet() == setOf(1, 2, 3, 4)) {
+            groups += byProfile.sortedBy { it.profileId }
+        } else {
+            entities.forEach { groups += listOf(it) }
+        }
+    }
+    return groups
 }
 
 @Composable
@@ -168,11 +199,13 @@ private fun InfoRow(label: String, value: String) {
 
 @Composable
 private fun ShortcutCard(
-    shortcut: ShortcutEntity,
+    group: List<ShortcutEntity>,
     modifier: Modifier,
+    activeProfile: Int,
     onOpen: (ShortcutEntity) -> Unit,
     onEdit: () -> Unit
 ) {
+    val shortcut = group.firstOrNull { it.profileId == activeProfile } ?: group.first()
     Card(
         modifier = modifier.height(92.dp).clickable { onOpen(shortcut) },
         colors = CardDefaults.cardColors(containerColor = NexaCard),
@@ -183,13 +216,59 @@ private fun ShortcutCard(
                 Icon(Icons.Default.Star, contentDescription = null, tint = NexaPurple, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.height(5.dp))
                 Text(shortcut.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                Text("P0${shortcut.profileId} · W${shortcut.windowId}", color = NexaMuted, style = MaterialTheme.typography.labelSmall)
+                Text(
+                    if (group.size > 1) "All profiles" else "P0${shortcut.profileId} · W${shortcut.windowId}",
+                    color = NexaMuted,
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
             IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
                 Icon(Icons.Default.Edit, contentDescription = "Edit shortcut", modifier = Modifier.size(16.dp))
             }
         }
     }
+}
+
+/** Renaming or deleting a merged "all profiles" shortcut applies to every row in the group. */
+@Composable
+private fun GroupShortcutDialog(
+    group: List<ShortcutEntity>,
+    repository: NexaRepository,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf(group.first().name) }
+    var url by remember { mutableStateOf(group.first().url) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit shortcut (all profiles)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL or search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(
+                    "Saved on all 4 profiles' Home pages, each opening in its own tab.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NexaMuted
+                )
+                TextButton(onClick = {
+                    scope.launch {
+                        group.forEach { repository.deleteShortcut(it) }
+                        onDismiss()
+                    }
+                }) { Text("Delete shortcut") }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank() && url.isNotBlank(), onClick = {
+                scope.launch {
+                    group.forEach { repository.saveShortcut(it.copy(name = name, url = url)) }
+                    onDismiss()
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @Composable
