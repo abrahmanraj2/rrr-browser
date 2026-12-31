@@ -310,7 +310,7 @@ abstract class ProfileService : Service() {
             buildAppHomeHtml(),
             "text/html",
             "UTF-8",
-            null
+            ProfileProtocol.APP_HOME_URL
         )
     }
 

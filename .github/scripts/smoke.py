@@ -79,16 +79,41 @@ for line in adb("logcat", "-d").splitlines():
     if re.search(r"NexaProfile|NexaNative|AndroidRuntime|BadToken|WindowManager.*nexa", line):
         print("LOG", line[:300])
 
-field = next((n for n in nodes() if n.get("class") == "android.widget.EditText"
-              and "Search the web" in (n.get("text", "") + n.get("hint", "") + n.get("content-desc", ""))), None)
-if field is None:
-    print("::warning::Page search field not visible to uiautomator; keyboard not checked")
-else:
-    tap(field)
-    time.sleep(5)
-    screenshot("keyboard.png")
-    if "mInputShown=true" not in adb("shell", "dumpsys", "input_method"):
-        failures.append("Keyboard did not open for a page field")
+def keyboard_shown():
+    return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
+
+
+def shell(command, wait):
+    adb("shell", command)
+    time.sleep(wait)
+
+
+# Profile isolation: one WebView data directory per profile process.
+dirs = adb("shell", "run-as", PKG, "ls", ".")
+print("data dirs:", dirs.split())
+for i in range(1, 5):
+    if f"app_webview_nexa_p{i}" not in dirs:
+        failures.append(f"WebView data directory for profile {i} is missing")
+
+# Coordinates are for the pixel_6 profile (1080x2400) used by the workflow.
+for name, x, y in (("W1", 200, 800), ("W4", 730, 1790)):
+    shell(f"input tap {x} {y}", 6)
+    shown = keyboard_shown()
+    print(name, "page field keyboard:", shown)
+    screenshot(f"keyboard_{name}.png")
+    if not shown:
+        failures.append(f"Keyboard did not open for the page field in {name}")
+    else:
+        shell("input text hello", 3)
+        screenshot(f"typed_{name}.png")
+        shell("input keyevent 111", 4)  # ESC closes the keyboard
+
+# Address bar in W2, then load a real page.
+shell("input tap 700 286", 4)
+shell("input keycombination 113 29", 1)  # Ctrl+A
+shell("input text example.com", 2)
+shell("input keyevent 66", 15)
+screenshot("address.png")
 
 log = adb("logcat", "-d")
 report("logcat.txt", log)
