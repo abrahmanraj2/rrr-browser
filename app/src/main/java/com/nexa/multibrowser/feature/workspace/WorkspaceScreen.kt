@@ -42,8 +42,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -297,7 +295,6 @@ private fun ProfileCard(
                                         Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(13.dp))
                                         Text(
                                             entry.url,
                                             style = MaterialTheme.typography.labelSmall,
@@ -315,11 +312,10 @@ private fun ProfileCard(
                                         }, modifier = Modifier.size(22.dp)) {
                                             Icon(Icons.Default.Edit, contentDescription = "Edit", modifier = Modifier.size(12.dp))
                                         }
-                                        IconButton(onClick = {
-                                            clipboard.setText(AnnotatedString(entry.url))
-                                        }, modifier = Modifier.size(22.dp)) {
-                                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(12.dp))
-                                        }
+                                        TextButton(
+                                            onClick = { clipboard.setText(AnnotatedString(entry.url)) },
+                                            modifier = Modifier.height(22.dp)
+                                        ) { Text("Copy", style = MaterialTheme.typography.labelSmall) }
                                         IconButton(onClick = {
                                             dbScope.launch { repository.deleteAddressHistory(entry) }
                                         }, modifier = Modifier.size(22.dp)) {
