@@ -96,7 +96,7 @@ for i in range(1, 5):
         failures.append(f"WebView data directory for profile {i} is missing")
 
 # Coordinates are for the pixel_6 profile (1080x2400) used by the workflow.
-for name, x, y in (("W1", 200, 800), ("W4", 730, 1790)):
+def check_keyboard(name, x, y):
     shell(f"input tap {x} {y}", 6)
     shown = keyboard_shown()
     print(name, "page field keyboard:", shown)
@@ -108,12 +108,23 @@ for name, x, y in (("W1", 200, 800), ("W4", 730, 1790)):
         screenshot(f"typed_{name}.png")
         shell("input keyevent 111", 4)  # ESC closes the keyboard
 
-# Address bar in W2, then load a real page.
+
+check_keyboard("W1", 200, 800)
+shell("input tap 846 1363", 8)  # W4 Home button: reload so the page is unscrolled
+check_keyboard("W4", 730, 1790)
+
+# A shortcut card is an ordinary page link.
+shell("input tap 316 1363", 8)  # W3 Home button
+shell("input tap 180 1960", 15)
+screenshot("link.png")
+
+# Address bar in W2, then a real sign-in page.
 shell("input tap 700 286", 4)
 shell("input keycombination 113 29", 1)  # Ctrl+A
-shell("input text example.com", 2)
-shell("input keyevent 66", 15)
-screenshot("address.png")
+shell("input text m.facebook.com", 2)
+shell("input keyevent 66", 25)
+shell("input keyevent 111", 4)
+screenshot("login.png")
 
 log = adb("logcat", "-d")
 report("logcat.txt", log)

@@ -329,7 +329,7 @@ abstract class ProfileService : Service() {
             }
             homeShortcuts = parsed
             // Refresh an already visible Home document; do not interrupt another page.
-            if (webView?.url == ProfileProtocol.APP_HOME_URL) showAppHome()
+            if (visibleUrl(webView) == ProfileProtocol.APP_HOME_URL) showAppHome()
         } catch (_: Exception) {
             // Keep the last valid shortcut list if a malformed IPC payload arrives.
         }
@@ -564,13 +564,23 @@ abstract class ProfileService : Service() {
         view.evaluateJavascript(script, null)
     }
 
+    /**
+     * The local Home document reports its data: URL. It is the only data: page
+     * the app loads, so report it under the Home address.
+     */
+    private fun visibleUrl(view: WebView?): String? {
+        val url = view?.url ?: return null
+        return if (url.startsWith("data:text/html")) ProfileProtocol.APP_HOME_URL else url
+    }
+
     private fun stateMessage(): Message = Message.obtain(null, ProfileProtocol.MSG_STATE).apply {
         this.data = Bundle().apply {
             val view = webView
-            val url = view?.url ?: "about:blank"
+            val url = visibleUrl(view) ?: "about:blank"
             putInt(ProfileProtocol.KEY_PROFILE_ID, profileId)
             putString(ProfileProtocol.KEY_URL, url)
-            putString(ProfileProtocol.KEY_TITLE, view?.title ?: "New tab")
+            val title = view?.title?.takeUnless { it.startsWith("data:") }
+            putString(ProfileProtocol.KEY_TITLE, title ?: if (url == ProfileProtocol.APP_HOME_URL) "Home" else "New tab")
             putBoolean(ProfileProtocol.KEY_LOADING, loading)
             putInt(ProfileProtocol.KEY_PROGRESS, progress)
             putBoolean(ProfileProtocol.KEY_CAN_GO_BACK, view?.canGoBack() == true)
