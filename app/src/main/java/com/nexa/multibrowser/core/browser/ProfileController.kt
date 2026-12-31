@@ -54,6 +54,9 @@ class ProfileController(context: Context, val profileId: Int) {
     private var attachRetryPosted = false
     private val pendingMessages = mutableListOf<Message>()
     private val cookieCallbacks = mutableMapOf<String, (String) -> Unit>()
+    // Replayed when a killed profile process comes back.
+    private val settings = mutableMapOf<Int, Bundle>()
+    private var lostUrl: String? = null
 
     private val replyMessenger = Messenger(Handler(Looper.getMainLooper()) { message ->
         handleReply(message)
@@ -70,11 +73,19 @@ class ProfileController(context: Context, val profileId: Int) {
             attachedView = null
             attachedToken = null
             attachedDisplayId = null
+            if (lostUrl != null) {
+                settings.forEach { (what, data) ->
+                    sendNow(Message.obtain(null, what).apply { this.data = data })
+                }
+            }
             hostView?.let { attach(it) }
             queued.forEach { sendNow(it) }
+            lostUrl?.let { restore(it) }
+            lostUrl = null
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            lostUrl = _state.value.url
             service = null
             attachedView = null
             attachedToken = null
@@ -244,6 +255,10 @@ class ProfileController(context: Context, val profileId: Int) {
     }
 
     private fun sendCommand(what: Int, data: Bundle = Bundle()) {
+        if (what == ProfileProtocol.MSG_SET_HOME || what == ProfileProtocol.MSG_SET_UA ||
+            what == ProfileProtocol.MSG_SET_LANGUAGE || what == ProfileProtocol.MSG_SET_ZOOM ||
+            what == ProfileProtocol.MSG_SET_HOME_SHORTCUTS
+        ) settings[what] = data
         sendMessage(Message.obtain(null, what).apply { this.data = data })
     }
 

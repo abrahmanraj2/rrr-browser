@@ -126,6 +126,28 @@ shell("input keyevent 66", 25)
 shell("input keyevent 111", 4)
 screenshot("login.png")
 
+def window_count():
+    dump = adb("shell", "dumpsys", "window", "windows")
+    return len(re.findall(r"Window #\d+ Window\{[^}]*%s[/}]" % re.escape(PKG), dump))
+
+
+# Leave the app and come back.
+shell("input keyevent 3", 15)
+shell(f"am start -W -n {PKG}/com.nexa.multibrowser.MainActivity", 15)
+print("app windows after return:", window_count())
+screenshot("resume.png")
+if window_count() < 5:
+    failures.append("Profile windows did not come back after returning to the app")
+
+# A profile process killed by the system must come back with its page.
+pid = adb("shell", "pidof", f"{PKG}:p3").strip()
+shell(f"run-as {PKG} kill -9 {pid}", 20)
+new_pid = adb("shell", "pidof", f"{PKG}:p3").strip()
+print("p3 pid:", pid, "->", new_pid, "windows:", window_count())
+screenshot("restore.png")
+if not new_pid or new_pid == pid or window_count() < 5:
+    failures.append("Profile 3 did not recover after its process was killed")
+
 log = adb("logcat", "-d")
 report("logcat.txt", log)
 for marker in ("attach failed", "BadTokenException", "FATAL EXCEPTION"):
